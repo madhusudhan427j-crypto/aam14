@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simple Weather App</title>
+  <style>
+    body { font-family: system-ui, Arial; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; background:#eef2f7; }
+    .card { background:#fff; padding:20px; border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,0.08); width:320px; }
+    .row { display:flex; gap:8px; margin-bottom:12px; }
+    input[type="text"] { flex:1; padding:8px; border:1px solid #ccd6df; border-radius:6px; }
+    button { padding:8px 12px; border:none; background:#0b78e3; color:#fff; border-radius:6px; cursor:pointer; }
+    .result { text-align:center; }
+    .temp { font-size:40px; margin:8px 0; }
+    .meta { color:#555; font-size:14px; }
+    .error { color:#b91c1c; text-align:center; }
+    .small { font-size:13px; color:#666; margin-top:8px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h3>Weather</h3>
+    <div class="row">
+      <input id="city" type="text" placeholder="City or city,country (e.g. London,uk)" />
+      <button id="btn">Get</button>
+    </div>
+    <div class="row" style="justify-content:space-between; align-items:center;">
+      <label><input id="units" type="radio" name="units" value="metric" checked /> °C</label>
+      <label><input id="units2" type="radio" name="units" value="imperial" /> °F</label>
+      <button id="geoBtn" style="background:#06b6d4;">Use my location</button>
+    </div>
+
+    <div id="out" class="result" aria-live="polite"></div>
+    <div id="err" class="error" role="alert"></div>
+    <div class="small">Powered by OpenWeatherMap</div>
+  </div>
+
+  <script>
+    // CONFIG: replace with your OpenWeatherMap API key
+    const API_KEY = 'REPLACE_WITH_YOUR_API_KEY';
+
+    const btn = document.getElementById('btn');
+    const cityInput = document.getElementById('city');
+    const out = document.getElementById('out');
+    const err = document.getElementById('err');
+    const unitsEls = document.getElementsByName('units');
+    const geoBtn = document.getElementById('geoBtn');
+
+    function getSelectedUnits() {
+      for (const r of unitsEls) if (r.checked) return r.value;
+      return 'metric';
+    }
+
+    async function fetchWeatherByCity(city) {
+      const units = getSelectedUnits();
+      const q = encodeURIComponent(city);
+      const url = `https://api.openweathermap.org/data/2.5/weather?q=${q}&units=${units}&appid=${API_KEY}`;
+      return fetchJson(url);
+    }
+
+    async function fetchWeatherByCoords(lat, lon) {
+      const units = getSelectedUnits();
+      const url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&units=${units}&appid=${API_KEY}`;
+      return fetchJson(url);
+    }
+
+    async function fetchJson(url) {
+      err.textContent = '';
+      out.innerHTML = 'Loading…';
+      try {
+        const res = await fetch(url);
+        if (!res.ok) {
+          const body = await res.json().catch(()=>({}));
+          throw new Error(body.message || res.statusText || 'Request failed');
+        }
+        const json = await res.json();
+        return json;
+      } catch (e) {
+        throw e;
+      } finally {
+        // nothing
+      }
+    }
+
+    function renderWeather(data) {
+      if (!data || !data.main) {
+        out.innerHTML = '';
+        return;
+      }
+      const units = getSelectedUnits();
+      const tempUnit = units === 'metric' ? '°C' : '°F';
+      const name = `${data.name}${data.sys && data.sys.country ? ', ' + data.sys.country : ''}`;
+      const temp = Math.round(data.main.temp);
+      const desc = data.weather && data.weather[0] ? data.weather[0].description : '';
+      const icon = data.weather && data.weather[0] ? data.weather[0].icon : null;
+      const humidity = data.main.humidity;
+      const wind = data.wind ? data.wind.speed : null;
+      const iconUrl = icon ? `https://openweathermap.org/img/wn/${icon}@2x.png` : '';
+
+      out.innerHTML = `
+        <div class="meta">${name}</div>
+        <div style="display:flex;justify-content:center;align-items:center; gap:12px;">
+          ${iconUrl ? `<img src="${iconUrl}" alt="${desc}" width="80" height="80">` : ''}
+          <div>
+            <div class="temp">${temp}${tempUnit}</div>
+            <div class="meta">${desc}</div>
+          </div>
+        </div>
+        <div class="meta">Humidity: ${humidity}% ${wind !== null ? ' • Wind: ' + wind + (units==='metric' ? ' m/s' : ' mph') : ''}</div>
+      `;
+    }
+
+    btn.addEventListener('click', async () => {
+      const city = cityInput.value.trim();
+      err.textContent = '';
+      if (!API_KEY || API_KEY === 'REPLACE_WITH_YOUR_API_KEY') {
+        err.textContent = 'Set your OpenWeatherMap API key in the API_KEY variable in the script.';
+        out.innerHTML = '';
+        return;
+      }
+      if (!city) {
+        err.textContent = 'Enter a city name.';
+        return;
+      }
+      try {
+        const data = await fetchWeatherByCity(city);
+        renderWeather(data);
+      } catch (e) {
+        out.innerHTML = '';
+        err.textContent = e.message;
+      }
+    });
+
+    geoBtn.addEventListener('click', () => {
+      err.textContent = '';
+      out.innerHTML = 'Locating…';
+      if (!navigator.geolocation) {
+        err.textContent = 'Geolocation not supported.';
+        out.innerHTML = '';
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords;
+          const data = await fetchWeatherByCoords(latitude, longitude);
+          renderWeather(data);
+        } catch (e) {
+          out.innerHTML = '';
+          err.textContent = e.message;
+        }
+      }, (errPos) => {
+        out.innerHTML = '';
+        err.textContent = 'Location denied or unavailable.';
+      }, { timeout: 10000 });
+    });
+
+    // Optional: allow Enter key
+    cityInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') btn.click(); });
+  </script>
+</body>
+</html>
